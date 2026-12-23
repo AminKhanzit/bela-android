@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Bela</string>
+    <string name="widget_desc">Live alarm, weather tip, Namaz, and holiday countdown</string>
 </resources>

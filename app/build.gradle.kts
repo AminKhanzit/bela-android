@@ -11,8 +11,8 @@ android {
         applicationId = "app.bela.rhythm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 5
+        versionName = "2.1.0"
     }
 
     buildTypes {
@@ -42,6 +42,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
-    // Lightweight, dependency-free offline Islamic prayer calculation library
+    // Pinned to 0.0.5 for full Kotlin 2.0.21 metadata compatibility
     implementation("com.batoulapps.adhan:adhan2:0.0.5")
 }
