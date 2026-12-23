@@ -135,9 +135,9 @@ class AlarmRingActivity : Activity() {
         startAlarmSoundAndVibration(customRingtone)
     }
 
-    private fun startAlarmSoundAndVibration(customRingtone) {
+    private fun startAlarmSoundAndVibration(customRingtone: String) {
         try {
-            val uri = (if (customUriStr.isNotBlank()) android.net.Uri.parse(customUriStr) else null)
+            val uri = (if (customRingtone.isNotBlank()) android.net.Uri.parse(customRingtone) else null)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
