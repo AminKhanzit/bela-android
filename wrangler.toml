@@ -1,0 +1,3 @@
+name = "bela-ai"
+main = "cloudflare-worker-bela-ai.js"
+compatibility_date = "2026-12-01"
