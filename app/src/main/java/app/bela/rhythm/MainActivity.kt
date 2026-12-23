@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.media.RingtoneManager
 import android.speech.RecognizerIntent
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -16,72 +17,108 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
 import java.util.Locale
+import java.util.TimeZone
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var dbHelper: BelaDatabaseHelper
 
     private val requestPerms = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* Permissions handled gracefully */ }
 
+    private val ringtoneLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode != RESULT_OK || result.data == null) return@registerForActivityResult
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+        val uriStr = uri?.toString() ?: ""
+        val title = try {
+            if (uri != null) RingtoneManager.getRingtone(this, uri)?.getTitle(this) ?: "Selected Tone"
+            else "Default Alarm"
+        } catch (_: Exception) { "Default Alarm" }
+        getSharedPreferences("bela_private_prefs", MODE_PRIVATE).edit()
+            .putString("alarm_ringtone_uri", uriStr)
+            .putString("alarm_ringtone_name", title)
+            .apply()
+        val qUri = JSONObject.quote(uriStr)
+        val qTitle = JSONObject.quote(title)
+        webView.post {
+            webView.evaluateJavascript(
+                "if (typeof window.onRingtonePicked === 'function') window.onRingtonePicked($qUri, $qTitle);",
+                null
+            )
+        }
+    }
+
     private val voiceLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        if (result.resultCode != RESULT_OK || result.data == null) {
+            Toast.makeText(this, "No speech detected. Try again or type command.", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
         val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-        val spoken = matches?.firstOrNull() ?: return@registerForActivityResult
+        val spoken = matches?.firstOrNull()?.trim()
+        if (spoken.isNullOrEmpty()) {
+            Toast.makeText(this, "Could not understand voice. Try again.", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
         val quoted = JSONObject.quote(spoken)
         webView.post {
-            webView.evaluateJavascript("if (typeof window.onNativeVoiceResult === 'function') window.onNativeVoiceResult($quoted);", null)
+            webView.evaluateJavascript(
+                "if (typeof window.onNativeVoiceResult === 'function') window.onNativeVoiceResult($quoted);",
+                null
+            )
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = Color.parseColor("#0B2620")
-        window.navigationBarColor = Color.parseColor("#0B2620")
+        // Clean standard Android system bar layout: ZERO overlap and ZERO double top padding
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.statusBarColor = Color.parseColor("#E7ECE9")
+        window.navigationBarColor = Color.parseColor("#E7ECE9")
         WindowCompat.getInsetsController(window, window.decorView)?.apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
 
+        dbHelper = BelaDatabaseHelper(this)
         NotificationHelper.ensureChannels(this)
         requestRuntimePermissionsIfNeeded()
-
-        rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0B2620"))
-        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#0B2620"))
+            setBackgroundColor(Color.parseColor("#E7ECE9"))
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
-                // Security hardening: disable local file/content URI access & mixed content
+                // Security hardening
                 allowFileAccess = false
                 allowContentAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                cacheMode = WebSettings.LOAD_DEFAULT
+                cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
@@ -92,23 +129,7 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(BelaNativeBridge(), "BelaNative")
         }
 
-        rootContainer.addView(
-            webView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        setContentView(rootContainer)
-
-        // Apply real Android system bar + display cutout insets so top bar NEVER overlaps status bar
-        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
+        setContentView(webView)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -145,6 +166,36 @@ class MainActivity : AppCompatActivity() {
 
     inner class BelaNativeBridge {
         @JavascriptInterface
+        fun dbSaveAll(json: String): Boolean {
+            return dbHelper.saveFullState(json)
+        }
+
+        @JavascriptInterface
+        fun dbLoadAll(): String {
+            return dbHelper.loadFullState()
+        }
+
+        @JavascriptInterface
+        fun dbStats(): String {
+            return dbHelper.getStatsJson()
+        }
+
+        @JavascriptInterface
+        fun setSystemBarColor(hexColor: String, lightIcons: Boolean) {
+            runOnUiThread {
+                try {
+                    val col = Color.parseColor(hexColor)
+                    window.statusBarColor = col
+                    window.navigationBarColor = col
+                    WindowCompat.getInsetsController(window, window.decorView)?.apply {
+                        isAppearanceLightStatusBars = lightIcons
+                        isAppearanceLightNavigationBars = lightIcons
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
         fun notifyNow(title: String, body: String, channel: String) {
             val ch = when (channel) {
                 "namaz", "bela_namaz" -> NotificationHelper.CHANNEL_NAMAZ
@@ -165,7 +216,7 @@ class MainActivity : AppCompatActivity() {
         fun scheduleExactAlarm(id: Int, triggerMs: Long, title: String, body: String, channel: String): Boolean {
             val ch = when (channel) {
                 "namaz", "bela_namaz" -> NotificationHelper.CHANNEL_NAMAZ
-                "reminder", "weather", "bela_reminders" -> NotificationHelper.CHANNEL_REMINDERS
+                "reminder", "weather", "bela_weather", "bela_reminders" -> NotificationHelper.CHANNEL_REMINDERS
                 else -> NotificationHelper.CHANNEL_ALARMS
             }
             return AlarmScheduler.schedule(
@@ -181,6 +232,34 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun pickAlarmRingtone() {
+            runOnUiThread {
+                val curUri = getSharedPreferences("bela_private_prefs", MODE_PRIVATE)
+                    .getString("alarm_ringtone_uri", "") ?: ""
+                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose Bela Alarm Ringtone")
+                    if (curUri.isNotBlank()) {
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(curUri))
+                    }
+                }
+                try {
+                    ringtoneLauncher.launch(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Ringtone picker unavailable on this device.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getAlarmRingtoneName(): String {
+            return getSharedPreferences("bela_private_prefs", MODE_PRIVATE)
+                .getString("alarm_ringtone_name", "Default Alarm") ?: "Default Alarm"
+        }
+
+        @JavascriptInterface
         fun scheduleDailyAlarm(id: Int, hour: Int, minute: Int, title: String, body: String, skipOnOffDay: Boolean): Boolean {
             val nextMs = AlarmScheduler.nextOccurrenceMillis(hour, minute)
             return AlarmScheduler.schedule(
@@ -193,7 +272,8 @@ class MainActivity : AppCompatActivity() {
                 skipOnOffDay = skipOnOffDay,
                 repeatDaily = true,
                 hour = hour,
-                minute = minute
+                minute = minute,
+                ringtoneUri = getSharedPreferences("bela_private_prefs", MODE_PRIVATE).getString("alarm_ringtone_uri", "") ?: ""
             )
         }
 
@@ -220,7 +300,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getPrayerTimesJsonFor(lat: Double, lon: Double, hanafi: Boolean, tzId: String): String {
-            val safeTz = if (tzId.isBlank()) java.util.TimeZone.getDefault().id else tzId
+            val safeTz = if (tzId.isBlank()) TimeZone.getDefault().id else tzId
             return PrayerTimeEngine.getTodayTimesJson(latitude = lat, longitude = lon, hanafi = hanafi, tzId = safeTz)
         }
 
@@ -228,8 +308,7 @@ class MainActivity : AppCompatActivity() {
         fun openMasjidNearMe() {
             runOnUiThread {
                 try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=masjid"))
-                    startActivity(intent)
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=masjid")))
                 } catch (_: Exception) {
                     Toast.makeText(this@MainActivity, "No Maps app found on device", Toast.LENGTH_SHORT).show()
                 }
@@ -241,12 +320,10 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     try {
-                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                             data = Uri.parse("package:$packageName")
-                        }
-                        startActivity(intent)
-                    } catch (_: Exception) {
-                    }
+                        })
+                    } catch (_: Exception) {}
                 }
             }
         }
@@ -254,27 +331,25 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun startVoiceInput(langCode: String) {
             runOnUiThread {
+                val targetLang = if (langCode == "bn") "bn-BD" else "en-US"
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, targetLang)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, targetLang)
+                    putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                     putExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE,
-                        if (langCode == "bn") "bn-BD" else "en-US"
+                        RecognizerIntent.EXTRA_PROMPT,
+                        if (langCode == "bn") "বলুন: যেমন সকাল সাতটায় এলার্ম" else "Say: Alarm at 7:30 AM wake up"
                     )
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, if (langCode == "bn") "বলুন: যেমন কাল সকাল ৭টায় এলার্ম" else "Say: Alarm at 7:30 AM wake up")
                 }
                 try {
                     voiceLauncher.launch(intent)
                 } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "Voice recognition service not available on this phone.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Google Voice Typing not available on this phone.", Toast.LENGTH_LONG).show()
                 }
             }
         }
-
-        @JavascriptInterface
-        fun syncHolidays(countryCode: String, year: Int): Boolean {
-            return HolidaySyncRepository.syncYearlyHolidays(this@MainActivity, countryCode, year).isSuccess
-        }
-
 
         @JavascriptInterface
         fun updateWidget(json: String) {
@@ -300,14 +375,17 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openDndSettings() {
-            runOnUiThread {
-                PrayerDndHelper.openDndSettings(this@MainActivity)
-            }
+            runOnUiThread { PrayerDndHelper.openDndSettings(this@MainActivity) }
         }
 
         @JavascriptInterface
         fun schedulePrayerDnd(id: Int, startMs: Long, durationMins: Int, label: String): Boolean {
             return PrayerDndHelper.scheduleSilentWindow(this@MainActivity, id, startMs, durationMins, label)
+        }
+
+        @JavascriptInterface
+        fun syncHolidays(countryCode: String, year: Int): Boolean {
+            return HolidaySyncRepository.syncYearlyHolidays(this@MainActivity, countryCode, year).isSuccess
         }
 
         @JavascriptInterface
@@ -317,6 +395,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        dbHelper.close()
         webView.destroy()
         super.onDestroy()
     }

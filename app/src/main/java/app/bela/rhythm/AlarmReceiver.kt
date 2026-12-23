@@ -29,6 +29,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val repeatDaily = intent.getBooleanExtra("repeatDaily", false)
             val hour = intent.getIntExtra("hour", -1)
             val minute = intent.getIntExtra("minute", -1)
+            val ringtoneUri = intent.getStringExtra("ringtoneUri") ?: ""
 
             // Re-schedule next day's occurrence before checking today's skip conditions
             if (repeatDaily && hour in 0..23 && minute in 0..59) {
@@ -44,6 +45,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     repeatDaily = true,
                     hour = hour,
                     minute = minute,
+                    ringtoneUri = ringtoneUri,
                     persist = true
                 )
             } else {
@@ -82,6 +84,7 @@ class AlarmReceiver : BroadcastReceiver() {
                         putExtra("id", id)
                         putExtra("title", title)
                         putExtra("body", body)
+                        putExtra("ringtoneUri", ringtoneUri)
                     }
                     context.startActivity(ringIntent)
                 } catch (_: Exception) {

@@ -28,6 +28,7 @@ object AlarmScheduler {
         repeatDaily: Boolean = false,
         hour: Int = -1,
         minute: Int = -1,
+        ringtoneUri: String = "",
         persist: Boolean = true
     ): Boolean {
         if (triggerAtMillis <= System.currentTimeMillis() - 1000L) return false
@@ -42,6 +43,7 @@ object AlarmScheduler {
             putExtra("repeatDaily", repeatDaily)
             putExtra("hour", hour)
             putExtra("minute", minute)
+            putExtra("ringtoneUri", ringtoneUri)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -81,6 +83,7 @@ object AlarmScheduler {
                     put("repeatDaily", repeatDaily)
                     put("hour", hour)
                     put("minute", minute)
+                    put("ringtoneUri", ringtoneUri)
                 }
             )
         }
@@ -128,6 +131,7 @@ object AlarmScheduler {
                     repeatDaily = repeatDaily,
                     hour = hour,
                     minute = minute,
+                    ringtoneUri = obj.optString("ringtoneUri", ""),
                     persist = true
                 )
             } else if (!repeatDaily) {

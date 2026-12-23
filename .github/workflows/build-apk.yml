@@ -1,4 +1,4 @@
-name: Build Bela Android APK
+name: Build Bela Android APK (Debug & Release)
 
 on:
   push:
@@ -23,12 +23,19 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Build Debug & Release APKs
+        run: gradle :app:assembleDebug :app:assembleRelease --no-daemon
 
-      - name: Upload Bela APK artifact
+      - name: Upload Bela Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bela-debug-apk
+          name: Bela-v3.1.0-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload Bela Release APK (Unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bela-v3.1.0-release-unsigned-apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 30

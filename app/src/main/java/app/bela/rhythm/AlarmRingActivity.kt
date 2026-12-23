@@ -42,6 +42,7 @@ class AlarmRingActivity : Activity() {
         val alarmId = intent.getIntExtra("id", 1001)
         val title = intent.getStringExtra("title") ?: "Bela Alarm"
         val body = intent.getStringExtra("body") ?: "Time to wake up!"
+        val customRingtone = intent.getStringExtra("ringtoneUri") ?: ""
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -131,12 +132,13 @@ class AlarmRingActivity : Activity() {
         root.addView(snoozeBtn, btnLp)
         setContentView(root)
 
-        startAlarmSoundAndVibration()
+        startAlarmSoundAndVibration(customRingtone)
     }
 
-    private fun startAlarmSoundAndVibration() {
+    private fun startAlarmSoundAndVibration(customRingtone) {
         try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            val uri = (if (customUriStr.isNotBlank()) android.net.Uri.parse(customUriStr) else null)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             player = MediaPlayer().apply {
