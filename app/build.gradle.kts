@@ -43,5 +43,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
     // Lightweight, dependency-free offline Islamic prayer calculation library
-    implementation("com.batoulapps.adhan:adhan2:0.0.7")
+    implementation("com.batoulapps.adhan:adhan2:0.0.5")
 }
